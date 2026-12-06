@@ -39,6 +39,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare('UPDATE sales SET total = ?, paid = LEAST(paid, ?) WHERE id = ?')->execute([$newTotal, $newTotal, $id]);
         $pdo->prepare('UPDATE sale_returns SET refund_amount = ? WHERE id = ?')->execute([$cashBack, $rid]);
         $refund = $cashBack;
+        // Take back loyalty points earned on the returned part
+        if ($sale['customer_id'] && (int)$sale['points_earned'] > 0 && $sale['subtotal'] > 0) {
+            $rev = min((int)$sale['points_earned'], (int)round($sale['points_earned'] * $gross / $sale['subtotal']));
+            if ($rev > 0) {
+                $pdo->prepare('UPDATE customers SET points = GREATEST(0, points - ?) WHERE id = ?')->execute([$rev, $sale['customer_id']]);
+                $pdo->prepare('UPDATE sales SET points_earned = points_earned - ? WHERE id = ?')->execute([$rev, $id]);
+            }
+        }
         $left = (int)$pdo->query("SELECT SUM(quantity - returned_qty) FROM sale_items WHERE sale_id = $id")->fetchColumn();
         $pdo->prepare('UPDATE sales SET status = ? WHERE id = ?')->execute([$left > 0 ? 'partially_returned' : 'returned', $id]);
         $pdo->commit();

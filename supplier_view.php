@@ -20,6 +20,8 @@ $tot = $q('SELECT COUNT(*) n, COALESCE(SUM(total_amount),0) t, COALESCE(SUM(paid
 $due = $tot['t'] - $tot['p'];
 $purchases = $q('SELECT p.*, (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id = p.id) items FROM purchases p WHERE p.supplier_id = ? ORDER BY p.purchase_date DESC, p.id DESC LIMIT 100')->fetchAll();
 $payments = $q('SELECT sp.*, u.name uname FROM supplier_payments sp JOIN users u ON u.id = sp.user_id WHERE sp.supplier_id = ? ORDER BY sp.id DESC LIMIT 100')->fetchAll();
+$sreturns = $q('SELECT r.*, m.brand_name, m.strength, b.batch_number, b.expiry_date, u.name uname FROM supplier_returns r JOIN medicine_batches b ON b.id = r.batch_id
+  JOIN medicines m ON m.id = b.medicine_id JOIN users u ON u.id = r.user_id WHERE r.supplier_id = ? ORDER BY r.id DESC LIMIT 100')->fetchAll();
 $meds = $q('SELECT m.id, m.brand_name, m.strength, m.rack_location, m.purchase_price, m.selling_price, SUM(b.quantity) qty, MAX(b.created_at) last_in
   FROM medicine_batches b JOIN medicines m ON m.id = b.medicine_id WHERE b.supplier_id = ? GROUP BY m.id ORDER BY m.brand_name')->fetchAll();
 
@@ -68,9 +70,16 @@ require __DIR__ . '/includes/header.php';
 <div class="card table-wrap"><h3>Payment history</h3><table>
   <tr><th>Date</th><th>For purchase</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>By</th></tr>
   <?php foreach ($payments as $py): ?><tr><td><?= fmt_dt($py['paid_at'] ?? null) ?></td><td><?= $py['purchase_id'] ? '<a href="purchase_view.php?id=' . (int)$py['purchase_id'] . '">PUR-' . (int)$py['purchase_id'] . '</a>' : '—' ?></td>
-    <td><?= e(PAY_METHODS_SUPPLIER[$py['method']] ?? $py['method']) ?></td><td><?= e($py['reference']) ?></td><td class="num"><?= money($py['amount']) ?></td><td><?= e($py['uname']) ?></td></tr>
+    <td><?= e(supplier_pay_label($py['method'])) ?></td><td><?= e($py['reference']) ?></td><td class="num"><?= money($py['amount']) ?></td><td><?= e($py['uname']) ?></td></tr>
   <?php endforeach; if (!$payments): ?><tr><td colspan="6" class="muted">No payments yet.</td></tr><?php endif; ?>
 </table></div>
+<?php if ($sreturns): ?>
+<div class="card table-wrap"><h3>Expiry returns</h3><table>
+  <tr><th>Date</th><th>Medicine</th><th>Batch / expiry</th><th class="num">Qty</th><th class="num">Credit</th><th class="num">Taken off due</th><th>Note</th><th>By</th></tr>
+  <?php foreach ($sreturns as $r): ?><tr><td><?= fmt_dt($r['created_at']) ?></td><td><?= e($r['brand_name'] . ' ' . $r['strength']) ?></td><td><?= e($r['batch_number']) ?> / <?= fmt_date($r['expiry_date']) ?></td>
+    <td class="num"><?= (int)$r['quantity'] ?></td><td class="num"><?= money($r['credit_amount']) ?></td><td class="num"><?= money($r['applied_amount']) ?></td><td><?= e($r['note']) ?></td><td><?= e($r['uname']) ?></td></tr><?php endforeach; ?>
+</table></div>
+<?php endif; ?>
 <div class="card table-wrap"><h3>Medicines bought from this supplier</h3><table>
   <tr><th>Medicine</th><th>📍 Rack</th><th class="num">Units still in stock</th><th class="num">Buying</th><th class="num">MRP</th><th>Last received</th></tr>
   <?php foreach ($meds as $m): ?><tr><td><?= e($m['brand_name'] . ' ' . $m['strength']) ?></td><td><?= e($m['rack_location'] ?: '—') ?></td><td class="num"><?= (int)$m['qty'] ?></td>

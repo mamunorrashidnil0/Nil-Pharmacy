@@ -38,7 +38,7 @@ require __DIR__ . '/includes/header.php';
 </div>
 <?php if ($pays): ?>
 <div class="card"><h3>Payments for this purchase</h3><table><tr><th>Date</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>By</th></tr>
-  <?php foreach ($pays as $py): ?><tr><td><?= fmt_dt($py['paid_at'] ?? null) ?></td><td><?= e(PAY_METHODS_SUPPLIER[$py['method']] ?? $py['method']) ?></td><td><?= e($py['reference']) ?></td><td class="num"><?= money($py['amount']) ?></td><td><?= e($py['uname']) ?></td></tr><?php endforeach; ?></table></div>
+  <?php foreach ($pays as $py): ?><tr><td><?= fmt_dt($py['paid_at'] ?? null) ?></td><td><?= e(supplier_pay_label($py['method'])) ?></td><td><?= e($py['reference']) ?></td><td class="num"><?= money($py['amount']) ?></td><td><?= e($py['uname']) ?></td></tr><?php endforeach; ?></table></div>
 <?php endif; ?>
 <?php if ($due > 0 && can('supplier_pay')): ?>
 <div class="card"><form method="post" class="toolbar"><?= csrf_field() ?><input type="hidden" name="action" value="pay">

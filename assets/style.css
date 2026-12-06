@@ -228,3 +228,38 @@ td.name-col{min-width:180px}
 details summary{cursor:pointer}
 .fav-pick{display:flex;align-items:center;gap:10px}
 .fav-pick img{width:40px;height:40px;border-radius:8px;object-fit:contain;border:1px solid var(--bd);flex:none}
+.cust-info{background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:6px 10px;font-size:13px;margin:4px 0 8px}
+.results .alt{background:#f7fee7}
+/* 80mm thermal receipt */
+.receipt{width:72mm;background:#fff;padding:4mm;font:12px/1.35 "Courier New",monospace;color:#000;border:1px dashed #cbd5e1}
+.receipt table{width:100%;border-collapse:collapse}
+.receipt td{padding:1px 0;border:0}
+.receipt .r{text-align:right;white-space:nowrap}
+.receipt .m{padding-left:6px}
+.receipt .c{text-align:center}
+.receipt .big{font-size:14px}
+.receipt .hr{border-top:1px dashed #000;margin:5px 0}
+@media print{
+ body:has(.receipt) .content{padding:0!important;margin:0!important}
+ .receipt{border:0;width:72mm;padding:0 2mm}
+}
+.print-only{display:none}
+@media print{.print-only{display:block}.po{break-inside:avoid;page-break-after:always}.po input{border:0;padding:0;width:60px!important}}
+.po-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+/* sales & profit chart */
+.bars2{gap:4px;height:180px}
+.bars2 .bg{flex:1;display:flex;align-items:flex-end;gap:1px;height:100%;position:relative}
+.bars2 .bg .b{flex:1;min-height:2px;border-radius:3px 3px 0 0}
+.bars2 .b.net{background:#99f6e4}
+.bars2 .b.pro{background:#0f766e}
+.bars2 .b.pro.neg{background:#dc2626}
+.bars2 .bg span{position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--mut);white-space:nowrap}
+.bars2 .bg em{display:none;position:absolute;top:-24px;left:50%;transform:translateX(-50%);font-size:11px;font-style:normal;background:#0b3b38;color:#fff;padding:2px 6px;border-radius:4px;white-space:nowrap;z-index:2}
+.bars2 .bg:hover em{display:block}
+.lg-dot{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle}
+.lg-dot.net{background:#99f6e4}.lg-dot.pro{background:#0f766e}
+.auth-lang{position:absolute;top:14px;right:18px}
+.auth-lang .link,.lang-switch .link{font-weight:600}
+/* Bangla screen text: use a Bangla font that ships with Windows (Nirmala UI) or common free ones */
+html[lang=bn] body{font-family:"Nirmala UI","Noto Sans Bengali","Hind Siliguri","SolaimanLipi",Vrinda,system-ui,sans-serif}
+html[lang=bn] th,html[lang=bn] .stat .lbl{text-transform:none;letter-spacing:0;font-size:13px}

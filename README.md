@@ -20,6 +20,7 @@ Built with **PHP 8 + MySQL/MariaDB**. Runs on **XAMPP** (Windows) or any Apache/
 11. [Going live (checklist)](#11-going-live-checklist)
 12. [Folder structure](#12-folder-structure)
 13. [Troubleshooting](#13-troubleshooting)
+14. [SMS setup](#14-sms-setup)
 
 ---
 
@@ -99,14 +100,20 @@ New Sale · Sales History · All staff sales · Return History · Process return
 - **Batch-wise stock** with expiry; sales use **FEFO** (first expiry, first out); expired stock can never be sold
 - **Stock & Expiry** page: current stock sorted by rack, expiring soon (any number of days), expired, low/out of stock, all batches, adjustment history; filters by category and rack
 - Write-off / adjust stock (expired, damaged, lost, count correction) with reason
+- **Return to supplier** (Stock & Expiry → ↩ Return to supplier): send expired or near-expiry batches back to the supplier. Stock goes down and the credit amount is taken off that supplier's due (shown as *Expiry returns* on the supplier page)
 - **Medicine requests**: any staff can note a medicine a customer needs (from the list or a new item, with quantity, urgency and the customer's phone). Pharmacist/admin marks it Ordered, Received or Rejected. Pending count shows in the menu
 
 ### Sales (POS)
-- Fast search by brand/generic/barcode (scanner works), keyboard shortcuts (Enter, arrows, F9 to complete)
+- Fast search by brand/generic/barcode, keyboard shortcuts (Enter, arrows, F9 to complete)
+- **Barcode scanner**: scan into the search box and the item is added to the cart directly when the barcode matches exactly
+- **Alternatives**: when a medicine is out of stock, other brands with the same generic and strength that are in stock are shown right under it
+- **Member discount and loyalty points**: type the customer's phone and their regular discount % and point balance appear. Points are earned per Tk 100 spent and can be redeemed as Tk discount (rates in Settings → Sale settings). Returns reverse the points
+- **Prescription photo**: attach a photo of the prescription to the sale (can be made required for Rx medicines in Settings)
+- **Refill reminder**: choose 7/15/30 days and the customer gets an SMS reminder (needs SMS, section 14)
 - Shows rack location and MRP; buying price and estimated profit only for people with that access
 - Discount in Tk or %, VAT, payment by Cash / bKash / Nagad / **Bangla QR** / **Card**. **Full payment only** (no credit/due sales)
 - **Transaction ID** for tracing payments later: required for Bangla QR and Card, optional for bKash/Nagad. The same ID cannot be used twice. It prints on the invoice, shows in Sales History (searchable) and is in the CSV export
-- Printable invoice with batch and expiry
+- Printable **A4 invoice** or **80mm thermal receipt** (choose the default in Settings → Sale settings; both buttons are on every invoice)
 - **Returns**, partial or full, put stock back and record the refund. **Return History** page with filters
 
 ### Purchases & suppliers
@@ -115,14 +122,22 @@ New Sale · Sales History · All staff sales · Return History · Process return
 - Suppliers page: search, active/inactive/due filters, details page with purchases, payments and medicines supplied
 - **Deactivating a supplier** hides them from new purchases only. Their old purchases, stock, due and payment history stay, you can still pay their due, and you can activate them again any time
 
+- **Purchase Order** page: low-stock medicines and pending requests grouped by their last supplier, with editable quantities. Print / save as PDF, or send it by WhatsApp in one click
+
 ### Customers
 - Customer list with visits, total spent and full purchase history
+- Regular discount % per customer and loyalty point balance
 
 ### Dashboard & reports
 - Dashboard: today's sales and profit, this month, low stock, expiring (choose days), expired, pending medicine requests, pending supplier payments, sales chart for any date range (7D/14D/30D/90D/1Y presets), top sellers, recent sales. Cashiers see only their own sales today
-- Reports (any date range): invoices, net sales, cost of goods, gross profit, discount, VAT, write-off loss, purchases, payment-method and staff breakdown, top medicines, current stock value. **CSV export** (opens in Excel) and print
+- Reports (any date range): invoices, net sales, cost of goods, gross profit, discount, VAT, write-off loss, purchases, payment-method and staff breakdown, current stock value, **sales & profit chart** (by day or month), **best selling medicines**, **slow moving medicines** (in stock but not sold for 30/60/90/180 days). **CSV export** (opens in Excel) and print
+
+### Shift closing
+- **Shift Closing** page: at the end of a shift, see the totals since the last closing by method (Cash, bKash, Nagad, Bangla QR, Card) and refunds. Enter opening cash and counted cash; the difference (short/over) is calculated and saved, with a printable slip and history (admin sees everyone's)
 
 ### Other
+- **বাংলা / English** switch at the top of every page (also on the login page). Each user's choice is remembered. Menus, headings, labels and buttons are translated
+- **SMS**: invoice SMS after a sale and refill reminders (section 14)
 - In-app message boxes in the middle of the screen (no browser popups)
 - **Activity log** of who did what and when (admin only)
 - Pharmacy favicon/logo set at first setup (replaceable in Settings)
@@ -133,8 +148,9 @@ New Sale · Sales History · All staff sales · Return History · Process return
 3. **Purchases → New purchase** whenever stock arrives.
 4. **New Sale** to sell and print the invoice.
 5. Check the **Dashboard** and **Stock & Expiry** every day; write off expired stock.
-6. Look at **Medicine Requests** before ordering from suppliers.
-7. Turn on automatic backup once (section 9).
+6. Open **Purchase Order** to see what to order, and send it to the supplier.
+7. At the end of each shift, do **Shift Closing**.
+8. Turn on automatic backup once (section 9).
 
 ## 9. Backup and restore
 ### Automatic Google Drive backup
@@ -200,6 +216,19 @@ Nil-Pharmacy/
 | Backup folder is not available | Make sure Google Drive for desktop is running and the folder path (e.g. `G:\My Drive\...`) exists |
 | Staff can't log in | Staff page: check they are Active, not Locked, and have finished first-login email verification |
 | Logged out suddenly | Auto logout after inactivity; change the minutes in Settings |
+
+## 14. SMS setup
+SMS is optional. Any Bangladeshi SMS provider that gives you an HTTP API (for example BulkSMSBD, SSL Wireless, Alpha SMS, GreenWeb) will work.
+
+1. Buy an SMS package from a provider and get your **API key** and **sender ID**.
+2. Open **SMS** in the menu and turn it on.
+3. Paste the provider's API URL. Put `{to}` where the phone number goes and `{message}` where the text goes, for example:
+   `https://provider.example/api?api_key=YOUR_KEY&senderid=YOUR_ID&number={to}&message={message}`
+   If the provider needs POST, choose POST and put the body (with `{to}` and `{message}`) in the POST body box.
+4. Edit the invoice and reminder templates if you like, then press **Send test SMS**.
+5. Every SMS (sent or failed) appears in the SMS log. Upcoming refill reminders can be sent now or cancelled from the same page.
+
+Numbers are sent in the `8801XXXXXXXXX` format.
 
 ---
 © 2026 Mamun Or Rashid. All rights reserved.

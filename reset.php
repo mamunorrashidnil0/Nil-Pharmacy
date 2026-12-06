@@ -7,21 +7,21 @@ if ($user['role'] !== 'admin') deny_access();
 const RESET_LEVELS = [
     'transactions' => [
         'title' => 'Clear transactions only',
-        'desc'  => 'Deletes all sales, returns, purchases, supplier payments, stock batches (stock becomes 0), stock adjustments and medicine requests. Keeps medicines, suppliers, customers, categories, staff and settings. Use this after testing to start real selling with your own medicine list.',
+        'desc'  => 'Deletes all sales, returns, purchases, supplier payments and returns, stock batches (stock becomes 0), stock adjustments, medicine requests, shift closings and the SMS log. Customer points go back to 0. Keeps medicines, suppliers, customers, categories, staff and settings. Use this after testing to start real selling with your own medicine list.',
         'tables' => ['sale_return_items', 'sale_returns', 'sale_items', 'sales', 'supplier_payments', 'purchase_items', 'purchases',
-                     'stock_adjustments', 'medicine_batches', 'medicine_requests'],
+                     'stock_adjustments', 'supplier_returns', 'medicine_batches', 'medicine_requests', 'shift_closings', 'sms_log'],
     ],
     'data' => [
         'title' => 'Clear all business data',
         'desc'  => 'Everything above, plus all medicines, suppliers, customers and the activity log. Keeps staff accounts, categories and settings (pharmacy info, email, backup folder).',
         'tables' => ['sale_return_items', 'sale_returns', 'sale_items', 'sales', 'supplier_payments', 'purchase_items', 'purchases',
-                     'stock_adjustments', 'medicine_batches', 'medicine_requests', 'medicines', 'suppliers', 'customers', 'activity_log'],
+                     'stock_adjustments', 'supplier_returns', 'medicine_batches', 'medicine_requests', 'shift_closings', 'sms_log', 'medicines', 'suppliers', 'customers', 'activity_log'],
     ],
     'factory' => [
         'title' => 'Factory reset (full app)',
         'desc'  => 'Deletes everything: all data, all staff accounts (including yours), login history, photos, NID images and all settings. The app goes back to the first setup page, like a new install. Backup files are kept.',
         'tables' => ['sale_return_items', 'sale_returns', 'sale_items', 'sales', 'supplier_payments', 'purchase_items', 'purchases',
-                     'stock_adjustments', 'medicine_batches', 'medicine_requests', 'medicines', 'suppliers', 'customers', 'categories',
+                     'stock_adjustments', 'supplier_returns', 'medicine_batches', 'medicine_requests', 'shift_closings', 'sms_log', 'medicines', 'suppliers', 'customers', 'categories',
                      'activity_log', 'password_otps', 'login_sessions', 'users', 'settings'],
     ],
 ];
@@ -73,6 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } finally {
             $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
         }
+        if ($level === 'transactions') db()->exec('UPDATE customers SET points = 0');  // points came from the deleted sales
         if ($level === 'factory') {
             restore_defaults();
             clear_uploads();

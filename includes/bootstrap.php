@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/backup.php';
+require_once __DIR__ . '/sms.php';
+require_once __DIR__ . '/lang.php';
 
 if (APP_DEBUG) {
     ini_set('display_errors', '1');
@@ -134,7 +136,7 @@ function current_user(): ?array
     if ($user === false) {
         $user = null;
         if (!empty($_SESSION['user_id'])) {
-            $st = db()->prepare('SELECT id, name, username, role, is_active, permissions, photo, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?');
+            $st = db()->prepare('SELECT id, name, username, role, is_active, permissions, photo, lang, password_hash IS NOT NULL AS has_password FROM users WHERE id = ?');
             $st->execute([$_SESSION['user_id']]);
             $u = $st->fetch();
             // Disabled by admin, or password reset by admin: log out right away
@@ -239,6 +241,7 @@ function require_login(array $perms = []): array
     register_shutdown_function(function () {
         if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
         maybe_auto_backup();
+        maybe_send_reminders();
     });
     verify_csrf();
     return $u;
@@ -456,6 +459,11 @@ function mask_email(string $e): string
 
 const PAY_METHODS_SUPPLIER = ['cash' => 'Cash', 'bank' => 'Bank transfer', 'bkash' => 'bKash', 'nagad' => 'Nagad', 'cheque' => 'Cheque'];
 
+function supplier_pay_label(string $m): string
+{
+    return $m === 'return' ? 'Expiry return (credit)' : (PAY_METHODS_SUPPLIER[$m] ?? $m);
+}
+
 /**
  * Pays a supplier. With $purchaseId the money goes to that purchase; otherwise it clears the
  * oldest unpaid purchases first. Returns the amount actually applied. Call inside a transaction.
@@ -463,7 +471,7 @@ const PAY_METHODS_SUPPLIER = ['cash' => 'Cash', 'bank' => 'Bank transfer', 'bkas
 function pay_supplier(int $supplierId, float $amount, string $method, ?string $ref, int $userId, ?int $purchaseId = null): float
 {
     $pdo = db();
-    if (!isset(PAY_METHODS_SUPPLIER[$method])) $method = 'cash';
+    if (!isset(PAY_METHODS_SUPPLIER[$method]) && $method !== 'return') $method = 'cash';  // 'return' = credit from an expiry return
     $sql = 'SELECT id, total_amount - paid_amount AS due FROM purchases WHERE supplier_id = ? AND total_amount > paid_amount';
     $params = [$supplierId];
     if ($purchaseId) { $sql .= ' AND id = ?'; $params[] = $purchaseId; }

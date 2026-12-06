@@ -1,4 +1,5 @@
 <?php
+ob_start('translate_html');   // Bangla screen text (see includes/lang.php)
 $__u = current_user();
 $__page = basename($_SERVER['SCRIPT_NAME']);
 $__nav = [
@@ -6,24 +7,27 @@ $__nav = [
     ['pos.php', 'New Sale', '🧾', 'pos'],
     ['sales.php', 'Sales History', '📜', 'sales'],
     ['returns.php', 'Return History', '↩️', 'returns'],
+    ['shift_close.php', 'Shift Closing', '💵', 'pos'],
     ['medicines.php', 'Medicines', '💊', 'medicines'],
     ['medicine_requests.php', 'Medicine Requests', '📝', ['medicines', 'pos', 'med_requests']],
     ['stock.php', 'Stock & Expiry', '📦', 'stock'],
     ['purchases.php', 'Purchases', '🚚', 'purchases'],
+    ['purchase_order.php', 'Purchase Order', '📋', 'purchases'],
     ['suppliers.php', 'Suppliers', '🏭', 'suppliers'],
     ['customers.php', 'Customers', '👥', 'customers'],
     ['reports.php', 'Reports', '📊', 'reports'],
     ['users.php', 'Staff', '🧑‍⚕️', 'users'],
     ['settings.php', 'Settings', '⚙️', 'settings'],
+    ['sms.php', 'SMS', '✉️', 'settings'],
     ['backup.php', 'Backup', '💾', 'backup'],
     ['activity.php', 'Activity Log', '🕒', 'activity'],
 ];
 $__active = [
     'medicine_form.php' => 'medicines.php', 'purchase_new.php' => 'purchases.php', 'purchase_view.php' => 'purchases.php',
-    'sale_view.php' => 'sales.php', 'sale_return.php' => 'returns.php', 'customer_view.php' => 'customers.php', 'supplier_view.php' => 'suppliers.php',
+    'sale_view.php' => 'sales.php', 'sale_return.php' => 'returns.php', 'customer_view.php' => 'customers.php', 'supplier_view.php' => 'suppliers.php', 'supplier_return.php' => 'stock.php',
 ][$__page] ?? $__page;
 ?><!DOCTYPE html>
-<html lang="en">
+<html lang="<?= current_lang() ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -56,6 +60,7 @@ $__active = [
       <h1><?= e($pageTitle ?? '') ?></h1>
       <div class="user-box">
         <span class="me"><?= $__u['photo'] ? '<img class="avatar" src="file.php?type=photo&id=' . (int)$__u['id'] . '" alt="">' : '<span class="avatar ph">' . e(mb_strtoupper(mb_substr($__u['name'], 0, 1))) . '</span>' ?> <?= e($__u['name']) ?> <small class="badge"><?= e(ROLE_LABELS[$__u['role']] ?? $__u['role']) ?></small></span>
+        <form method="post" action="lang_switch.php" class="inline lang-switch"><?= csrf_field() ?><button class="link" name="lang" value="<?= current_lang() === 'bn' ? 'en' : 'bn' ?>" title="Language / ভাষা"><?= current_lang() === 'bn' ? 'English' : 'বাংলা' ?></button></form>
         <a href="profile.php">Profile</a>
         <form method="post" action="logout.php" class="inline"><?= csrf_field() ?><button class="link">Logout</button></form>
       </div>
@@ -63,6 +68,7 @@ $__active = [
     <main class="content">
 <?php else: ?>
 <div class="auth-wrap<?= !empty($wideAuth) ? ' wide' : '' ?>">
+<form method="post" action="lang_switch.php" class="auth-lang"><?= csrf_field() ?><button class="link" name="lang" value="<?= current_lang() === 'bn' ? 'en' : 'bn' ?>"><?= current_lang() === 'bn' ? 'English' : 'বাংলা' ?></button></form>
 <?php endif; ?>
 <?php foreach (take_flashes() as $f): ?>
   <div class="alert alert-<?= e($f['type']) ?>"><?= e($f['msg']) ?></div>

@@ -3,6 +3,10 @@ require __DIR__ . '/includes/bootstrap.php';
 $user = require_login(['pos']);
 $vatPercent = (float)setting('vat_percent', '0');
 $showCost = can('view_cost'); // cashiers do not see buying prices by default
+$loyalty = setting('loyalty_enabled') === '1';
+$pointsPer100 = max(0, (float)setting('points_per_100', '1'));
+$pointValue = max(0, (float)setting('point_value', '1'));
+$rxPhotoRequired = setting('rx_photo_required') === '1';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $items = json_decode((string)post('items'), true);
@@ -14,6 +18,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $paidIn = post('paid') === '' ? null : max(0, (float)post('paid'));
     $rxRef = post('prescription_ref');
     $custPhone = post('customer_phone'); $custName = post('customer_name');
+    $redeemIn = max(0, (int)post('redeem_points'));
+    $remindDays = (int)post('reminder_days');
+    $rxImage = null;
 
     try {
         if (!is_array($items) || !$items) throw new RuntimeException('The cart is empty.');
@@ -29,10 +36,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->beginTransaction();
 
         // customer
-        $customerId = null;
+        $customerId = null; $cust = null;
         if ($custPhone !== '') {
-            $s = $pdo->prepare('SELECT id FROM customers WHERE phone = ?'); $s->execute([$custPhone]);
-            $customerId = $s->fetchColumn() ?: null;
+            $s = $pdo->prepare('SELECT id, discount_percent, points FROM customers WHERE phone = ? FOR UPDATE'); $s->execute([$custPhone]);
+            $cust = $s->fetch() ?: null;
+            $customerId = $cust ? (int)$cust['id'] : null;
             if (!$customerId) {
                 $pdo->prepare('INSERT INTO customers (name, phone) VALUES (?, ?)')->execute([$custName ?: 'Customer', $custPhone]);
                 $customerId = (int)$pdo->lastInsertId();
@@ -66,17 +74,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         if (!$lines) throw new RuntimeException('The cart is empty.');
         if ($needRx && $rxRef === '') throw new RuntimeException('Prescription required for: ' . implode(', ', $needRx) . '. Enter the prescription ref / doctor name.');
+        if ($needRx && $rxPhotoRequired && ($_FILES['rx_image']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) throw new RuntimeException('Prescription photo is required for: ' . implode(', ', $needRx) . '.');
+        if ($remindDays < 0 || $remindDays > 365) throw new RuntimeException('Refill reminder must be between 1 and 365 days.');
+        if ($remindDays > 0 && !$customerId) throw new RuntimeException('A refill reminder needs the customer phone number.');
 
         $subtotal = round($subtotal, 2);
         $discount = $discountType === 'percent' ? round($subtotal * min($discountIn, 100) / 100, 2) : min(round($discountIn, 2), $subtotal);
+        // Regular customer discount (set on the Customers page)
+        $memberDisc = $cust && $cust['discount_percent'] > 0 ? round($subtotal * (float)$cust['discount_percent'] / 100, 2) : 0.0;
+        $discount = min($subtotal, round($discount + $memberDisc, 2));
+        // Loyalty points used as money off
+        $redeem = 0;
+        if ($loyalty && $redeemIn > 0) {
+            if (!$cust) throw new RuntimeException('Points can only be used by a saved customer.');
+            if ($redeemIn > (int)$cust['points']) throw new RuntimeException('The customer has only ' . (int)$cust['points'] . ' points.');
+            $maxByAmount = $pointValue > 0 ? (int)floor(($subtotal - $discount) / $pointValue) : 0;
+            $redeem = min($redeemIn, $maxByAmount);
+            $discount = min($subtotal, round($discount + $redeem * $pointValue, 2));
+        }
         $vat = round(($subtotal - $discount) * $vatPercent / 100, 2);
         $total = round($subtotal - $discount + $vat, 2);
         if ($paidIn !== null && $paidIn + 0.004 < $total) throw new RuntimeException('Full payment is required. Received ' . money($paidIn) . ' but the total is ' . money($total) . '. Due sales are not allowed.');
         $paid = $total;
+        $earned = ($loyalty && $customerId) ? (int)floor($total / 100 * $pointsPer100) : 0;
+        if ($needRx || ($_FILES['rx_image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $rxImage = save_upload('rx_image', 'private', 'rx');
+        }
 
-        $pdo->prepare('INSERT INTO sales (invoice_no, customer_id, subtotal, discount, vat, total, paid, payment_method, transaction_id, prescription_ref, user_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute(['TMP-' . bin2hex(random_bytes(6)), $customerId, $subtotal, $discount, $vat, $total, $paid, $method, $trx ?: null, $rxRef ?: null, $user['id']]);
+        $pdo->prepare('INSERT INTO sales (invoice_no, customer_id, subtotal, discount, vat, total, paid, payment_method, transaction_id, points_redeemed, points_earned,
+            prescription_ref, prescription_image, reminder_date, user_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute(['TMP-' . bin2hex(random_bytes(6)), $customerId, $subtotal, $discount, $vat, $total, $paid, $method, $trx ?: null, $redeem, $earned,
+                $rxRef ?: null, $rxImage, $remindDays > 0 ? date('Y-m-d', strtotime("+$remindDays days")) : null, $user['id']]);
         $saleId = (int)$pdo->lastInsertId();
+        if ($customerId && ($redeem || $earned)) $pdo->prepare('UPDATE customers SET points = points - ? + ? WHERE id = ?')->execute([$redeem, $earned, $customerId]);
         $invoice = 'INV-' . date('ymd') . '-' . str_pad((string)$saleId, 5, '0', STR_PAD_LEFT);
         $pdo->prepare('UPDATE sales SET invoice_no = ? WHERE id = ?')->execute([$invoice, $saleId]);
 
@@ -88,10 +118,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pdo->commit();
         log_activity('sale', "Sale $invoice total $total");
+        register_shutdown_function(function () use ($saleId) { if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); send_sale_sms($saleId); });
         flash('success', "Sale complete: $invoice");
         redirect("sale_view.php?id=$saleId&print=1");
     } catch (RuntimeException $e) {
         if (db()->inTransaction()) db()->rollBack();
+        if ($rxImage) delete_upload($rxImage);
         flash('danger', $e->getMessage());
         $_SESSION['pos_cart'] = post('items');
         redirect('pos.php');
@@ -103,14 +135,14 @@ unset($_SESSION['pos_cart']);
 $pageTitle = 'New Sale';
 require __DIR__ . '/includes/header.php';
 ?>
-<form method="post" id="posForm">
+<form method="post" id="posForm" enctype="multipart/form-data">
 <?= csrf_field() ?>
 <input type="hidden" name="items" id="itemsField">
 <div class="pos">
   <div>
     <div class="card">
       <div class="search-box">
-        <label>Search medicine (brand / generic / barcode scan) — press Enter to add the first match</label>
+        <label>Search medicine (brand / generic) or scan a barcode — a scanned barcode is added automatically</label>
         <input id="search" autocomplete="off" autofocus placeholder="Type a name or scan a barcode...">
         <div class="results" id="results" hidden></div>
       </div>
@@ -129,8 +161,16 @@ require __DIR__ . '/includes/header.php';
         <div><label>Phone</label><input name="customer_phone" id="cphone" data-check="phone" inputmode="numeric" placeholder="01XXXXXXXXX"></div>
         <div><label>Name</label><input name="customer_name" id="cname"></div>
       </div>
-      <label>Prescription ref / Doctor (for Rx medicine)</label>
-      <input name="prescription_ref" id="rx">
+      <div id="custInfo" class="cust-info" hidden></div>
+      <?php if ($loyalty): ?>
+      <div id="redeemBox" hidden><label>Use points <small class="muted" id="redeemHint"></small></label><input type="number" min="0" step="1" name="redeem_points" id="redeem" value="0"></div>
+      <?php endif; ?>
+      <div class="row" style="grid-template-columns:1fr 1fr">
+        <div><label>Prescription ref / Doctor</label><input name="prescription_ref" id="rx" placeholder="For Rx medicine"></div>
+        <div><label>Prescription photo<span id="rxStar" class="req" hidden> *</span></label><input type="file" name="rx_image" id="rxImg" accept="image/*" capture="environment"></div>
+      </div>
+      <label>Refill reminder SMS</label>
+      <select name="reminder_days" id="remind"><option value="0">No reminder</option><?php foreach ([7, 10, 15, 30, 60, 90] as $d): ?><option value="<?= $d ?>">After <?= $d ?> days</option><?php endforeach; ?></select>
     </div>
     <div class="card">
       <div class="row" style="grid-template-columns:1fr 1fr">
@@ -140,6 +180,8 @@ require __DIR__ . '/includes/header.php';
       <table class="summary">
         <tr><td>Subtotal</td><td class="num" id="sSub">0.00</td></tr>
         <tr><td>Discount</td><td class="num" id="sDisc">0.00</td></tr>
+        <tr id="rowMember" hidden><td>Customer discount (<span id="memPct">0</span>%)</td><td class="num" id="sMember">0.00</td></tr>
+        <tr id="rowPoints" hidden><td>Points used</td><td class="num" id="sPoints">0.00</td></tr>
         <tr><td>VAT (<?= e($vatPercent) ?>%)</td><td class="num" id="sVat">0.00</td></tr>
         <tr class="tot"><td>Total</td><td class="num" id="sTot">0.00</td></tr>
         <?php if ($showCost): ?><tr><td>Est. profit <small class="muted">(after discount)</small></td><td class="num" id="sProfit">0.00</td></tr><?php endif; ?>
@@ -158,6 +200,9 @@ require __DIR__ . '/includes/header.php';
 </form>
 <script>
 const VAT = <?= json_encode($vatPercent) ?>;
+const LOYALTY = <?= $loyalty ? 'true' : 'false' ?>, POINT_VALUE = <?= json_encode($pointValue) ?>, POINTS_PER_100 = <?= json_encode($pointsPer100) ?>;
+const RX_PHOTO_REQ = <?= $rxPhotoRequired ? 'true' : 'false' ?>;
+let member = null;
 const SHOW_COST = <?= $showCost ? 'true' : 'false' ?>;
 const COLS = SHOW_COST ? 8 : 6;
 let cart = <?= json_encode(is_array($c = json_decode($savedCart, true)) ? array_values($c) : [], JSON_HEX_TAG | JSON_HEX_AMP) ?>;
@@ -178,13 +223,14 @@ async function doSearch(addFirst) {
   if (!q) { $('results').hidden = true; return; }
   const r = await fetch('api/medicine_search.php?q=' + encodeURIComponent(q));
   results = await r.json(); sel = 0;
+  if (results.length && results[0].exact) return add(results[0]);   // barcode scanned: add at once
   if (addFirst === true && results.length) return add(results[0]);
   drawResults();
 }
 function drawResults() {
   const box = $('results');
   box.innerHTML = results.length ? results.map((m, i) =>
-    `<div class="${i === sel ? 'sel' : ''}" data-i="${i}"><b>${esc(m.brand_name)}</b> ${esc(m.strength)} ${esc(m.dosage_form)}
+    `<div class="${i === sel ? 'sel' : ''}${m.alt_of ? ' alt' : ''}" data-i="${i}">${m.alt_of ? '<span class="badge grn">Alternative for ' + esc(m.alt_of) + ' (same generic)</span><br>' : ''}<b>${esc(m.brand_name)}</b> ${esc(m.strength)} ${esc(m.dosage_form)}
       ${m.prescription_required ? '<span class="badge red">Rx</span>' : ''}<br>
       <small class="muted">${esc(m.generic_name)} · MRP <b>${fmt(m.selling_price)}</b>${SHOW_COST ? ' · Buying ' + fmt(m.purchase_price) : ''} · Stock: <b>${m.stock}</b> ${esc(m.unit)} ${m.rack_location ? '· 📍 Rack <b>' + esc(m.rack_location) + '</b>' : ''}</small></div>`).join('')
     : '<div class="muted">Nothing found</div>';
@@ -193,7 +239,8 @@ function drawResults() {
 $('results').addEventListener('click', e => { const d = e.target.closest('[data-i]'); if (d) add(results[d.dataset.i]); });
 function add(m) {
   if (m.stock <= 0) {
-    appConfirm(m.brand_name + ' is out of stock.\nDo you want to make a medicine request so it gets ordered?', { okText: 'Request it', cancelText: 'Close' })
+    const alts = results.filter(r => r.alt_of === m.brand_name);
+    appConfirm(m.brand_name + ' is out of stock.' + (alts.length ? '\nSame generic in stock: ' + alts.map(a => a.brand_name + ' ' + (a.strength || '') + ' (' + a.stock + ')').join(', ') + '. Pick one from the list.' : '') + '\nDo you want to make a medicine request so it gets ordered?', { okText: 'Request it', cancelText: 'Close' })
       .then(yes => { if (yes) window.open('medicine_requests.php?medicine=' + m.id, '_blank'); });
     return;
   }
@@ -211,17 +258,45 @@ function draw() {
     <td class="num" data-line="${i}">${fmt(c.price * c.qty)}</td>
     ${SHOW_COST ? `<td class="num" data-profit="${i}"></td>` : ''}
     <td><button type="button" class="btn sm red" data-r="${i}">✕</button></td></tr>`).join('');
+  $('rxStar').hidden = !(RX_PHOTO_REQ && cart.some(c => c.rx));
   calc();
 }
 $('cartBody').addEventListener('input', e => { if (e.target.dataset.q !== undefined) { const c = cart[e.target.dataset.q]; c.qty = Math.max(1, Math.min(c.stock, parseInt(e.target.value) || 1)); calc(); } });
 $('cartBody').addEventListener('change', draw);
 $('cartBody').addEventListener('click', e => { if (e.target.dataset.r !== undefined) { cart.splice(e.target.dataset.r, 1); draw(); } });
 ['discount', 'dtype', 'paid', 'method'].forEach(id => $(id).addEventListener('input', calc));
+if ($('redeem')) $('redeem').addEventListener('input', calc);
+// Saved customer: show their discount and points
+$('cphone').addEventListener('input', async () => {
+  const ph = $('cphone').value.replace(/\D/g, '');
+  member = null;
+  if (/^01[3-9]\d{8}$/.test(ph)) {
+    member = await (await fetch('api/customer_lookup.php?phone=' + ph)).json();
+    if (member && !$('cname').value) $('cname').value = member.name;
+  }
+  $('custInfo').hidden = !member;
+  if (member) $('custInfo').innerHTML = '👤 Regular customer' + (member.discount_percent > 0 ? ' · Discount <b>' + member.discount_percent + '%</b>' : '') + (LOYALTY ? ' · Points <b>' + member.points + '</b> (Tk ' + fmt(member.points * POINT_VALUE) + ')' : '');
+  else if (/^01[3-9]\d{8}$/.test(ph)) { $('custInfo').hidden = false; $('custInfo').textContent = 'New customer: will be saved with this sale.'; }
+  if ($('redeemBox')) { $('redeemBox').hidden = !(member && member.points > 0); if ($('redeemBox').hidden) $('redeem').value = 0; }
+  calc();
+});
 let total = 0;
 function calc() {
   const sub = cart.reduce((s, c) => s + c.price * c.qty, 0);
   let d = parseFloat($('discount').value) || 0;
   d = $('dtype').value === 'percent' ? sub * Math.min(d, 100) / 100 : Math.min(d, sub);
+  const mem = member && member.discount_percent > 0 ? Math.round(sub * member.discount_percent) / 100 : 0;
+  d = Math.min(sub, d + mem);
+  $('rowMember').hidden = !mem; $('sMember').textContent = fmt(mem); $('memPct').textContent = member ? member.discount_percent : 0;
+  let pts = 0;
+  if (LOYALTY && member && $('redeem')) {
+    const maxPts = Math.min(member.points, POINT_VALUE > 0 ? Math.floor((sub - d) / POINT_VALUE) : 0);
+    let want = Math.max(0, parseInt($('redeem').value) || 0);
+    if (want > maxPts) { want = maxPts; $('redeem').value = want; }
+    pts = want * POINT_VALUE; d = Math.min(sub, d + pts);
+    $('redeemHint').textContent = '(has ' + member.points + ', max ' + maxPts + ' now, 1 point = Tk ' + POINT_VALUE + ')';
+  }
+  $('rowPoints').hidden = !pts; $('sPoints').textContent = fmt(pts);
   const vat = (sub - d) * VAT / 100;
   total = sub - d + vat;
   $('sSub').textContent = fmt(sub); $('sDisc').textContent = fmt(d); $('sVat').textContent = fmt(vat); $('sTot').textContent = fmt(total);
@@ -242,6 +317,8 @@ function calc() {
 $('posForm').addEventListener('submit', e => {
   if (!cart.length) { e.preventDefault(); appAlert('The cart is empty. Add a medicine first.'); return; }
   if (cart.some(c => c.rx) && !$('rx').value.trim()) { e.preventDefault(); appAlert('This sale has Rx medicine. Enter the prescription ref.'); $('rx').focus(); return; }
+  if (RX_PHOTO_REQ && cart.some(c => c.rx) && !$('rxImg').files.length) { e.preventDefault(); appAlert('This sale has Rx medicine. Take or attach a photo of the prescription.'); return; }
+  if ($('remind').value !== '0' && !/^01[3-9]\d{8}$/.test($('cphone').value.replace(/\D/g, ''))) { e.preventDefault(); appAlert('A refill reminder needs the customer phone number.'); $('cphone').focus(); return; }
   // If received more than total, store only total as paid
   const p = parseFloat($('paid').value);
   if (!isNaN(p) && p + 0.004 < total) { e.preventDefault(); appAlert('Received amount is less than the total (' + fmt(total) + '). Due sales are not allowed. Take the full payment.'); return; }

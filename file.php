@@ -5,6 +5,20 @@ $me = current_user();
 if (!$me) { http_response_code(403); exit; }
 $type = $_GET['type'] ?? '';
 $id = (int)($_GET['id'] ?? 0);
+if ($type === 'rx') {
+    // Prescription photo of a sale: anyone who can see sales
+    if (!can('sales', 'pos')) { http_response_code(403); exit; }
+    $st = db()->prepare('SELECT prescription_image FROM sales WHERE id = ?');
+    $st->execute([$id]);
+    $rel = $st->fetchColumn();
+    if (!$rel || !preg_match('#^uploads/private/[A-Za-z0-9_.-]+$#', $rel) || !is_file(__DIR__ . '/' . $rel)) { http_response_code(404); exit; }
+    $path = __DIR__ . '/' . $rel;
+    header('Content-Type: ' . (new finfo(FILEINFO_MIME_TYPE))->file($path));
+    header('Content-Length: ' . filesize($path));
+    header('X-Content-Type-Options: nosniff');
+    readfile($path);
+    exit;
+}
 $st = db()->prepare('SELECT photo, nid_image FROM users WHERE id = ?');
 $st->execute([$id]);
 $u = $st->fetch();

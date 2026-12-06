@@ -7,7 +7,7 @@ CREATE DATABASE IF NOT EXISTS nil_pharmacy CHARACTER SET utf8mb4 COLLATE utf8mb4
 USE nil_pharmacy;
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS medicine_requests, supplier_payments, password_otps, login_sessions, activity_log, stock_adjustments, sale_return_items, sale_returns, sale_items, sales,
+DROP TABLE IF EXISTS sms_log, shift_closings, supplier_returns, medicine_requests, supplier_payments, password_otps, login_sessions, activity_log, stock_adjustments, sale_return_items, sale_returns, sale_items, sales,
   customers, purchase_items, purchases, medicine_batches, medicines, categories, suppliers,
   users, settings, admins, employees;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -23,7 +23,8 @@ CREATE TABLE users (
   photo VARCHAR(255) NULL,
   nid_image VARCHAR(255) NULL,
   role ENUM('admin','pharmacist','cashier') NOT NULL DEFAULT 'cashier',
-  permissions TEXT NULL,                    -- NULL = role default access; JSON list = custom access set by admin
+  permissions TEXT NULL,
+  lang ENUM('en','bn') NOT NULL DEFAULT 'en',   -- screen language chosen by the user                    -- NULL = role default access; JSON list = custom access set by admin
   password_hash VARCHAR(255) NULL,          -- NULL = staff has not set a password yet
   password_changed_at DATETIME NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
@@ -85,7 +86,12 @@ INSERT INTO settings (`key`, `value`) VALUES
  ('smtp_from_name', 'Nil Pharmacy'),
  ('favicon', ''), ('favicon_ver', '1'),
  ('backup_enabled', '0'), ('backup_dir', ''), ('backup_interval_minutes', '30'), ('backup_keep', '30'),
- ('last_backup_at', ''), ('last_backup_sig', ''), ('last_backup_file', ''), ('last_backup_error', '');
+ ('last_backup_at', ''), ('last_backup_sig', ''), ('last_backup_file', ''), ('last_backup_error', ''),
+ ('invoice_format', 'a4'), ('rx_photo_required', '0'),
+ ('loyalty_enabled', '1'), ('points_per_100', '1'), ('point_value', '1'),
+ ('sms_enabled', '0'), ('sms_method', 'GET'), ('sms_api_url', ''), ('sms_post_body', ''), ('sms_on_sale', '1'), ('sms_reminders', '1'),
+ ('sms_sale_template', 'Thank you for shopping at {pharmacy}. Invoice {invoice}, total Tk {total}.{points}'),
+ ('sms_reminder_template', 'Dear {name}, your medicines from {pharmacy} (invoice {invoice}) may be running out. Please visit us to refill.');
 
 CREATE TABLE categories (
   id INT AUTO_INCREMENT PRIMARY KEY,
@@ -178,7 +184,7 @@ CREATE TABLE supplier_payments (
   supplier_id INT NOT NULL,
   purchase_id INT NULL,
   amount DECIMAL(12,2) NOT NULL,
-  method ENUM('cash','bank','bkash','nagad','cheque') NOT NULL DEFAULT 'cash',
+  method ENUM('cash','bank','bkash','nagad','cheque','return') NOT NULL DEFAULT 'cash',
   reference VARCHAR(100) NULL,
   user_id INT NOT NULL,
   paid_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -193,6 +199,8 @@ CREATE TABLE customers (
   name VARCHAR(120) NOT NULL,
   phone VARCHAR(20) UNIQUE,
   address VARCHAR(255),
+  discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0,   -- regular customer discount
+  points INT NOT NULL DEFAULT 0,                      -- loyalty points balance
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -207,12 +215,18 @@ CREATE TABLE sales (
   paid DECIMAL(12,2) NOT NULL DEFAULT 0,
   payment_method ENUM('cash','card','bkash','nagad','banglaqr','due') NOT NULL DEFAULT 'cash',
   transaction_id VARCHAR(60) NULL,
+  points_redeemed INT NOT NULL DEFAULT 0,
+  points_earned INT NOT NULL DEFAULT 0,
   prescription_ref VARCHAR(100),
+  prescription_image VARCHAR(255) NULL,
+  reminder_date DATE NULL,             -- refill reminder SMS date
+  reminder_sent_at DATETIME NULL,
   status ENUM('completed','returned','partially_returned') NOT NULL DEFAULT 'completed',
   user_id INT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_created (created_at),
   INDEX idx_trx (transaction_id),
+  INDEX idx_reminder (reminder_date, reminder_sent_at),
   FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,
   FOREIGN KEY (user_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
@@ -296,4 +310,54 @@ CREATE TABLE medicine_requests (
   FOREIGN KEY (medicine_id) REFERENCES medicines(id) ON DELETE SET NULL,
   FOREIGN KEY (requested_by) REFERENCES users(id),
   FOREIGN KEY (handled_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE supplier_returns (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  supplier_id INT NOT NULL,
+  batch_id INT NOT NULL,
+  quantity INT NOT NULL,
+  credit_amount DECIMAL(12,2) NOT NULL DEFAULT 0,   -- value the supplier gives back
+  applied_amount DECIMAL(12,2) NOT NULL DEFAULT 0,  -- part used to reduce our due
+  note VARCHAR(255),
+  user_id INT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_sr_supplier (supplier_id, created_at),
+  FOREIGN KEY (supplier_id) REFERENCES suppliers(id),
+  FOREIGN KEY (batch_id) REFERENCES medicine_batches(id),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE shift_closings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  period_start DATETIME NOT NULL,
+  period_end DATETIME NOT NULL,
+  invoices INT NOT NULL DEFAULT 0,
+  opening_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  cash_sales DECIMAL(12,2) NOT NULL DEFAULT 0,
+  cash_refunds DECIMAL(12,2) NOT NULL DEFAULT 0,
+  expected_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  counted_cash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  difference DECIMAL(12,2) NOT NULL DEFAULT 0,
+  bkash DECIMAL(12,2) NOT NULL DEFAULT 0,
+  nagad DECIMAL(12,2) NOT NULL DEFAULT 0,
+  banglaqr DECIMAL(12,2) NOT NULL DEFAULT 0,
+  card DECIMAL(12,2) NOT NULL DEFAULT 0,
+  note VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_shift_user (user_id, period_end),
+  FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE sms_log (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  phone VARCHAR(20) NOT NULL,
+  message VARCHAR(500) NOT NULL,
+  kind ENUM('sale','reminder','test') NOT NULL,
+  sale_id INT NULL,
+  status ENUM('sent','failed') NOT NULL,
+  response VARCHAR(255),
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_sms_created (created_at)
 ) ENGINE=InnoDB;

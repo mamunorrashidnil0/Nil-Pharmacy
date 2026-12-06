@@ -113,12 +113,12 @@ require __DIR__ . '/includes/header.php';
   <?php foreach ($rows as $b): $dl = (int)$b['days_left']; ?>
   <tr><td><b><?= e($b['brand_name']) ?></b> <?= e($b['strength']) ?><br><small class="muted"><?= e($b['generic_name']) ?></small></td><td><b><?= e($b['rack_location'] ?: '—') ?></b></td><td><?= e($b['batch_number']) ?></td>
     <td><?= fmt_date($b['expiry_date'] ?? null) ?><br><span class="badge <?= $dl < 0 ? 'red' : ($dl <= $days ? 'amb' : 'grn') ?>"><?= $dl < 0 ? 'Expired ' . abs($dl) . 'd ago' : $dl . ' days left' ?></span></td>
-    <td class="num"><?= (int)$b['quantity'] ?></td><td class="num"><?= money($b['purchase_price']) ?></td><td class="num"><?= money($b['mrp'] > 0 ? $b['mrp'] : $b['selling_price']) ?></td><td class="num"><?= money($b['quantity'] * $b['purchase_price']) ?></td><td><?= e($b['sname'] ?? '—') ?></td>
+    <td class="num"><?= (int)$b['quantity'] ?></td><td class="num"><?= money($b['purchase_price']) ?></td><td class="num"><?= money($b['mrp'] > 0 ? $b['mrp'] : $b['selling_price']) ?></td><td class="num"><?= money($b['quantity'] * $b['purchase_price']) ?></td><td><?= e($b['sname'] ?? '—') ?><?php if (can('purchases')): ?><br><a class="btn sm sec" style="margin-top:4px" href="supplier_return.php?batch=<?= $b['id'] ?>">↩ Return to supplier</a><?php endif; ?></td>
     <td><form method="post" action="?view=<?= e($view) ?>&days=<?= $days ?>" class="inline" style="display:flex;gap:4px"><?= csrf_field() ?>
       <input type="hidden" name="action" value="adjust"><input type="hidden" name="batch_id" value="<?= $b['id'] ?>">
       <select name="direction" style="width:70px"><option value="remove">−</option><option value="add">+</option></select>
       <input type="number" name="qty" min="1" max="<?= (int)$b['quantity'] + 100000 ?>" value="<?= $dl < 0 ? (int)$b['quantity'] : '' ?>" style="width:70px" required>
-      <select name="reason" style="width:120px"><?php foreach (['expired', 'damaged', 'lost', 'correction', 'returned_to_supplier'] as $r): ?><option value="<?= $r ?>" <?= ($dl < 0 && $r === 'expired') ? 'selected' : '' ?>><?= str_replace('_', ' ', $r) ?></option><?php endforeach; ?></select>
+      <select name="reason" style="width:120px"><?php foreach (['expired', 'damaged', 'lost', 'correction'] as $r): ?><option value="<?= $r ?>" <?= ($dl < 0 && $r === 'expired') ? 'selected' : '' ?>><?= str_replace('_', ' ', $r) ?></option><?php endforeach; ?></select>
       <input name="note" placeholder="note" style="width:90px">
       <button class="btn sm" data-confirm="Stock adjust confirm?">OK</button></form></td></tr>
   <?php endforeach; ?>

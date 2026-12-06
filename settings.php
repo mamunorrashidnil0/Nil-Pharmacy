@@ -41,6 +41,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         redirect('settings.php');
+    } elseif (post('action') === 'sales') {
+        save_setting('invoice_format', post('invoice_format') === 'thermal' ? 'thermal' : 'a4');
+        save_setting('rx_photo_required', post('rx_photo_required') ? '1' : '0');
+        save_setting('loyalty_enabled', post('loyalty_enabled') ? '1' : '0');
+        save_setting('points_per_100', (string)max(0, min(100, round((float)post('points_per_100'), 2))));
+        save_setting('point_value', (string)max(0, min(100, round((float)post('point_value'), 2))));
+        log_activity('settings', 'Updated sale settings');
+        flash('success', 'Sale settings saved.');
     } else {
         $st = db()->prepare('INSERT INTO settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)');
         foreach ($fields as $k => $_) {
@@ -62,6 +70,19 @@ require __DIR__ . '/includes/header.php';
   <form method="post"><?= csrf_field() ?>
     <?php foreach ($fields as $k => $l): ?><label><?= e($l) ?></label><input name="<?= $k ?>" value="<?= e(setting($k)) ?>"><br><br><?php endforeach; ?>
     <button class="btn">Save settings</button>
+  </form>
+  <h3 style="margin-top:22px">Sale settings</h3>
+  <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="sales">
+    <label>Default invoice print</label>
+    <select name="invoice_format"><option value="a4" <?= setting('invoice_format') !== 'thermal' ? 'selected' : '' ?>>A4 / normal printer</option><option value="thermal" <?= setting('invoice_format') === 'thermal' ? 'selected' : '' ?>>80mm thermal receipt printer</option></select><br><br>
+    <label class="check-line"><input type="checkbox" name="rx_photo_required" value="1" <?= setting('rx_photo_required') === '1' ? 'checked' : '' ?>> Prescription photo is required when selling Rx medicine</label><br>
+    <label class="check-line"><input type="checkbox" name="loyalty_enabled" value="1" <?= setting('loyalty_enabled') === '1' ? 'checked' : '' ?>> Loyalty points for customers</label>
+    <div class="row">
+      <div><label>Points earned per Tk 100</label><input type="number" step="0.5" min="0" name="points_per_100" value="<?= e(setting('points_per_100', '1')) ?>"></div>
+      <div><label>Value of 1 point (Tk)</label><input type="number" step="0.5" min="0" name="point_value" value="<?= e(setting('point_value', '1')) ?>"></div>
+    </div>
+    <small class="muted">Example: 1 point per Tk 100 and 1 point = Tk 1 gives the customer 1% back. Regular customer discounts are set on the Customers page.</small><br><br>
+    <button class="btn">Save sale settings</button>
   </form>
 </div>
 <div class="card"><h3>Favicon (browser tab icon)</h3>
